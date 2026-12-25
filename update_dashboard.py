@@ -82,20 +82,29 @@ def fetch_index(stooq_sym, yahoo_sym, label):
     if r: return r
     return fetch_yahoo(yahoo_sym, label)
 
-# ── TOPIX 전용 (Yahoo Finance에 TOPIX 지수 심볼 없음) ─────────────
+# ── TOPIX 전용 (Yahoo Finance US에 TOPIX 지수 심볼 없음) ─────────────
 def fetch_topix():
-    """TOPIX: Stooq → 1308.T ETF (Yahoo) fallback
-    1308.T (Amova TOPIX ETF)는 NAV ≈ TOPIX 지수값으로 1:1 추종"""
-    # 1) Stooq
+    """TOPIX: Stooq → 야후재팬 지수 페이지(998405.T).
+    예전 폴백(1308.T ETF)은 분배금·보수 때문에 지수와 3~4% 어긋난다 (2026-12-25 실제 3,910.96, ETF 4,061).
+    둘 다 실패하면 None — 틀린 숫자를 넣느니 직전 값을 그대로 둔다."""
     r = fetch_stooq("^tpx", "TOPIX")
     if r:
         return r
-
-    # 2) 1308.T ETF via Yahoo Finance (가격 ≈ TOPIX 지수)
-    r = fetch_yahoo("1308.T", "TOPIX(1308.T)")
-    if r:
-        return r
-
+    try:
+        import re as _re
+        req = urllib.request.Request("https://finance.yahoo.co.jp/quote/998405.T",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as f:
+            t = f.read().decode("utf-8", "ignore")
+        t = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", " ", t))
+        m = _re.search(r"([\d,]+(?:\.\d+)?) 前日比 ([+\-−][\d,.]+) \( ?([+\-−][\d.]+) ?%", t)
+        if m:
+            price, chg, pct = (float(x.replace(",", "").replace("−", "-")) for x in m.groups())
+            print(f"  ✅ TOPIX (Yahoo JP): {price:,.2f}  {chg:+.2f} ({pct:+.2f}%)")
+            return {"price": price, "chg": chg, "pct": pct}
+        print("  ❌ TOPIX: 야후재팬 페이지 형식 변경 의심 — 직전 값 유지")
+    except Exception as e:
+        print(f"  ❌ TOPIX 오류: {e} — 직전 값 유지")
     return None
 
 # ── FRED ───────────────────────────────────────────────────────────
